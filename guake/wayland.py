@@ -57,9 +57,11 @@ def setup(window):
     """Makes the not yet realized main window a layer surface"""
     GtkLayerShell.init_for_window(window)
     GtkLayerShell.set_namespace(window, "guake")
-    # Overlay: above fullscreen windows too (games, videos), which cover the
-    # top layer; the X11 window was kept above them as well
-    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.OVERLAY)
+    # Top: above the other windows, below the desktop's own panels. A
+    # compositor that covers the top layer with fullscreen windows covers
+    # Guake too; Muffin keeps a surface that takes the keyboard above them,
+    # as the X11 window kept above was.
+    GtkLayerShell.set_layer(window, GtkLayerShell.Layer.TOP)
     # Typing goes to the terminal while it is shown, and it can be left by
     # clicking another window
     GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.ON_DEMAND)
