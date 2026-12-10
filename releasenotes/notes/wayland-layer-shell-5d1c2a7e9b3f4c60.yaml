@@ -1,0 +1,8 @@
+features:
+  - |
+      - Native Wayland support: with gtk-layer-shell installed, the main window
+        is a layer surface (wlr-layer-shell) anchored to the screen edge, above
+        fullscreen windows, on the monitor the pointer is on with "follow the
+        mouse". Without gtk-layer-shell, or on a compositor without layer
+        surfaces, Guake runs on X11 (Xwayland) as before.
+        GUAKE_DISABLE_WAYLAND=1 forces X11.

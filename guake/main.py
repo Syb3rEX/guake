@@ -17,6 +17,7 @@ License along with this program; if not, write to the
 Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
 Boston, MA 02110-1301 USA
 """
+
 # You can put calls to p() everywhere in this page to inspect timing
 #
 # import inspect
@@ -41,13 +42,31 @@ from argparse import ArgumentParser
 
 log = logging.getLogger(__name__)
 
-# Force use X11 backend under wayland before any import of GDK through dependencies.
-# This could fix weird problems under Wayland.
-# But if user set the environment variable GUAKE_ENABLE_WAYLAND, then force
-# use Wayland backend.
-os.environ["GDK_BACKEND"] = "x11"
-if "GUAKE_ENABLE_WAYLAND" in os.environ:
+# Choose the GDK backend before any import of GDK through dependencies.
+# On Wayland the main window is a layer surface (see guake/wayland.py), when
+# gtk-layer-shell is installed; X11 (Xwayland) otherwise, or if the
+# compositor doesn't offer layer surfaces (main() restarts Guake on X11 then).
+# GUAKE_ENABLE_WAYLAND forces Wayland, GUAKE_DISABLE_WAYLAND forces X11.
+
+
+def _layer_shell_installed():
+    try:
+        import gi  # pylint: disable=import-outside-toplevel
+
+        gi.require_version("GtkLayerShell", "0.1")
+    except (ImportError, ValueError):
+        return False
+    return True
+
+
+if "GUAKE_ENABLE_WAYLAND" in os.environ or (
+    os.environ.get("WAYLAND_DISPLAY")
+    and "GUAKE_DISABLE_WAYLAND" not in os.environ
+    and _layer_shell_installed()
+):
     os.environ["GDK_BACKEND"] = "wayland"
+else:
+    os.environ["GDK_BACKEND"] = "x11"
 
 from guake.globals import NAME
 from guake.globals import bindtextdomain
@@ -73,6 +92,15 @@ def main():
     running it will be used and a True value will be returned,
     otherwise, false will be returned.
     """
+    # Wayland was chosen for layer surfaces, but the compositor has none:
+    # start again on X11
+    if os.environ.get("GDK_BACKEND") == "wayland" and "GUAKE_ENABLE_WAYLAND" not in os.environ:
+        from guake import wayland  # pylint: disable=import-outside-toplevel
+
+        if not wayland.layer_shell_supported():
+            os.environ["GUAKE_DISABLE_WAYLAND"] = "1"
+            os.execv(sys.executable, [sys.executable] + sys.argv)
+
     # Force to xterm-256 colors for compatibility with some old command line programs
     os.environ["TERM"] = "xterm-256color"
     os.environ["TERM_PROGRAM"] = "guake"

@@ -18,6 +18,7 @@ License along with this program; if not, write to the
 Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
 Boston, MA 02110-1301 USA
 """
+
 import json
 import logging
 import os
@@ -74,6 +75,7 @@ from guake.utils import BackgroundImageManager
 from guake.utils import FileManager
 from guake.utils import FullscreenManager
 from guake.utils import HidePrevention
+from guake import wayland
 from guake.utils import RectCalculator
 from guake.utils import TabNameUtils
 from guake.utils import get_server_time
@@ -186,6 +188,11 @@ class Guake(SimpleGladeApp):
         # important widgets
         self.window = self.get_widget("window-root")
         self.window.set_name("guake-terminal")
+        # On Wayland: a layer surface, anchored to an edge of the monitor
+        self.layer_shell = wayland.layer_shell_supported()
+        if self.layer_shell:
+            wayland.setup(self.window)
+            self.window.connect("map-event", self.on_layer_window_mapped)
         self.window.set_keep_above(True)
         self.mainframe = self.get_widget("mainframe")
         self.mainframe.remove(self.get_widget("notebook-teminals"))
@@ -705,7 +712,8 @@ class Guake(SimpleGladeApp):
 
         # Queue layout updates and defer positioning to prevent drift
         self.window.queue_resize()
-        GLib.idle_add(lambda: self.window.move(window_rect.x, window_rect.y) and False)
+        if not self.layer_shell:
+            GLib.idle_add(lambda: self.window.move(window_rect.x, window_rect.y) and False)
 
         # this works around an issue in fluxbox
         if not self.fullscreen_manager.is_fullscreen():
@@ -750,6 +758,13 @@ class Guake(SimpleGladeApp):
         log.debug("Current window position: %r", self.window.get_position())
         self.restore_pending_terminal_split()
         self.execute_hook("show")
+
+    def on_layer_window_mapped(self, *args):
+        """With "follow the mouse", the compositor puts the layer surface on
+        the monitor the user is on: size it for that one, now that it's known"""
+        if self.settings.general.get_boolean("mouse-display"):
+            RectCalculator.set_final_window_rect(self.settings, self.window)
+        return False
 
     def hide_from_remote(self):
         """

@@ -19,6 +19,7 @@ License along with this program; if not, write to the
 Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
 Boston, MA 02110-1301 USA
 """
+
 import enum
 import logging
 import os
@@ -41,6 +42,7 @@ from guake.globals import ALIGN_CENTER
 from guake.globals import ALIGN_LEFT
 from guake.globals import ALIGN_RIGHT
 from guake.globals import ALIGN_TOP
+from guake import wayland
 
 try:
     from gi.repository import GdkX11
@@ -201,6 +203,10 @@ class FullscreenManager:
 
     def set_window_state(self, window_state):
         self.window_state = window_state
+        # A layer surface is never fullscreen for the compositor: its
+        # fullscreen state is ours (fullscreen ())
+        if wayland.is_layer_window(self.window):
+            return
         setattr(
             self.window,
             self.FULLSCREEN_ATTR,
@@ -214,12 +220,18 @@ class FullscreenManager:
                 self.unfullscreen()
 
     def fullscreen(self):
+        if wayland.is_layer_window(self.window):
+            setattr(self.window, self.FULLSCREEN_ATTR, True)
+            RectCalculator.set_final_window_rect(self.settings, self.window)
+            self.toggle_fullscreen_hide_tabbar()
+            return
         self.window.fullscreen()
         setattr(self.window, self.FULLSCREEN_ATTR, True)
         self.toggle_fullscreen_hide_tabbar()
 
     def unfullscreen(self):
-        self.window.unfullscreen()
+        if not wayland.is_layer_window(self.window):
+            self.window.unfullscreen()
         setattr(self.window, self.FULLSCREEN_ATTR, False)
         self.toggle_fullscreen_hide_tabbar()
 
@@ -254,6 +266,12 @@ class RectCalculator:
         is the window_height property, width is window_width and the
         horizontal alignment is given by window_alignment.
         """
+        # On Wayland: anchors and margins of the layer surface
+        if wayland.is_layer_window(window):
+            return wayland.set_final_window_rect(
+                settings, window, FullscreenManager(settings, window).is_fullscreen()
+            )
+
         # fetch settings
         height_percents = settings.general.get_int("window-height")
         width_percents = settings.general.get_int("window-width")
