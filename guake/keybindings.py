@@ -17,6 +17,7 @@ License along with this program; if not, write to the
 Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
 Boston, MA 02110-1301 USA
 """
+
 import logging
 
 from collections import defaultdict
@@ -29,6 +30,7 @@ from gi.repository import Gtk
 
 from guake import notifier
 from guake.common import pixmapfile
+from guake.globalshortcuts import PortalShortcuts
 from guake.split_utils import FocusMover
 from guake.split_utils import SplitMover
 
@@ -48,14 +50,26 @@ class Keybindings:
         self._masks = None
         self.keymap = Gdk.Keymap.get_for_display(Gdk.Display.get_default())
 
-        # Setup global keys
+        # Setup global keys: through the desktop portal on Wayland, where an
+        # application can't grab keys itself
         self.globalhotkeys = {}
         globalkeys = ["show-hide", "show-focus"]
-        for key in globalkeys:
-            guake.settings.keybindingsGlobal.onChangedValue(key, self.reload_global)
-            guake.settings.keybindingsGlobal.triggerOnChangedValue(
-                guake.settings.keybindingsGlobal, key, None
-            )
+        self.portal = None
+        if type(Gdk.Display.get_default()).__name__.endswith("WaylandDisplay"):
+            if PortalShortcuts.available():
+                self.portal = PortalShortcuts(self.on_global_portal_not_bound)
+            else:
+                log.warning("No global shortcuts on Wayland without the GlobalShortcuts portal")
+        if self.portal:
+            for key in globalkeys:
+                guake.settings.keybindingsGlobal.onChangedValue(key, self.reload_global_portal)
+            self.bind_global_portal()
+        else:
+            for key in globalkeys:
+                guake.settings.keybindingsGlobal.onChangedValue(key, self.reload_global)
+                guake.settings.keybindingsGlobal.triggerOnChangedValue(
+                    guake.settings.keybindingsGlobal, key, None
+                )
 
         def x(*args):
             prompt_cfg = self.guake.settings.general.get_int("prompt-on-close-tab")
@@ -199,6 +213,41 @@ class Keybindings:
         for key, _ in self.keys:
             guake.settings.keybindingsLocal.onChangedValue(key, self.reload_accelerators)
         self.reload_accelerators()
+
+    def bind_global_portal(self):
+        settings = self.guake.settings.keybindingsGlobal
+        shortcuts = {}
+        for key, description, callback in (
+            ("show-hide", _("Toggle Guake visibility"), self.guake.show_hide),
+            ("show-focus", _("Show and focus Guake window"), self.guake.show_focus),
+        ):
+            value = settings.get_string(key)
+            if value != "disabled":
+                shortcuts[key] = (description, value, callback)
+        self.portal.bind(shortcuts)
+
+    def reload_global_portal(self, settings, key, user_data):
+        """A key changed in the preferences: bind anew, asking for the new
+        key (the desktop may ask the user to confirm it)"""
+        self.bind_global_portal()
+
+    def on_global_portal_not_bound(self, key):
+        """The desktop gave a shortcut no key: tell the user, as for X11"""
+        if key != "show-hide":
+            return
+        value = self.guake.settings.keybindingsGlobal.get_string(key)
+        keyval, mask = Gtk.accelerator_parse(value)
+        label = Gtk.accelerator_get_label(keyval, mask)
+        notifier.showMessage(
+            _("Guake Terminal"),
+            _(
+                "A problem happened when binding <b>%s</b> key.\n"
+                "Please use Guake Preferences dialog to choose another "
+                "key"
+            )
+            % label,
+            pixmapfile("guake-notification.png"),
+        )
 
     def reload_global(self, settings, key, user_data):
         value = settings.get_string(key)
