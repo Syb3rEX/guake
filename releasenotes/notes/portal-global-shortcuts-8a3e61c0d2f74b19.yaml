@@ -1,0 +1,7 @@
+features:
+  - |
+      - On Wayland, the global shortcuts (show/hide, show and focus) are bound
+        through the desktop portal (org.freedesktop.portal.GlobalShortcuts),
+        as libkeybinder can only grab keys on X11. The desktop may ask to
+        confirm the keys, the first time and after they are changed in the
+        preferences.
